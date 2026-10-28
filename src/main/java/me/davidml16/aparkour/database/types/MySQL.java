@@ -8,7 +8,6 @@ import me.davidml16.aparkour.data.LeaderboardEntry;
 import me.davidml16.aparkour.managers.ColorManager;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
-import org.jspecify.annotations.NonNull;
 
 import java.io.File;
 import java.sql.Connection;
@@ -27,6 +26,7 @@ public class MySQL implements Database {
     private final String password;
     private final String database;
     private final int port;
+    private final int poolSize;
 
     private final Main main;
 
@@ -37,6 +37,7 @@ public class MySQL implements Database {
         this.password = main.getConfig().getString("MySQL.Password");
         this.database = main.getConfig().getString("MySQL.Database");
         this.port = main.getConfig().getInt("MySQL.Port");
+        this.poolSize = Math.max(2, Math.min(16, main.getConfig().getInt("MySQL.PoolSize", 6)));
     }
 
     @Override
@@ -54,24 +55,32 @@ public class MySQL implements Database {
             HikariConfig config = getConfig();
             hikari = new HikariDataSource(config);
 
-            Main.log.sendMessage(ColorManager.translate("    &aMySQL has been enabled!"));
+            Main.log.sendMessage(ColorManager.translate(
+                    "    &aMySQL has been enabled! &7(HikariCP pool=" + poolSize + ")"));
         } catch (HikariPool.PoolInitializationException e) {
             Main.log.sendMessage(ColorManager.translate("    &cMySQL has an error on the conection! Now trying with SQLite..."));
             main.getStorage().changeToSQLite();
         }
     }
 
-    private @NonNull HikariConfig getConfig() {
+    private HikariConfig getConfig() {
         HikariConfig config = new HikariConfig();
-        config.setPoolName("    AParkour Pool");
-        config.setJdbcUrl("jdbc:mysql://" + this.host + ":" + this.port + "/" + this.database);
+        config.setPoolName("TKParkour-MySQL");
+        config.setJdbcUrl("jdbc:mysql://" + this.host + ":" + this.port + "/" + this.database
+                + "?useSSL=false&autoReconnect=true&characterEncoding=utf8");
         config.setUsername(this.user);
         config.setPassword(this.password);
-        config.setMaximumPoolSize(75);
-        config.setMinimumIdle(4);
+        config.setDriverClassName("com.mysql.jdbc.Driver");
+        config.setMaximumPoolSize(poolSize);
+        config.setMinimumIdle(Math.min(2, poolSize));
+        config.setConnectionTimeout(15000L);
+        config.setIdleTimeout(60000L);
+        config.setMaxLifetime(300000L);
+        config.setLeakDetectionThreshold(15000L);
         config.addDataSourceProperty("cachePrepStmts", "true");
         config.addDataSourceProperty("prepStmtCacheSize", "250");
         config.addDataSourceProperty("prepStmtCacheSqlLimit", "2048");
+        config.addDataSourceProperty("useServerPrepStmts", "true");
         return config;
     }
 
@@ -387,100 +396,107 @@ public class MySQL implements Database {
     }
 
     public CompletableFuture<Map<String, Long>> getPlayerLastTimes(UUID uuid) {
+        return loadPlayerTimes(uuid, true);
+    }
+
+    public CompletableFuture<Map<String, Long>> getPlayerBestTimes(UUID uuid) {
+        return loadPlayerTimes(uuid, false);
+    }
+
+    /** One connection: SELECT all rows for UUID, INSERT IGNORE missing courses. Always completes. */
+    private CompletableFuture<Map<String, Long>> loadPlayerTimes(UUID uuid, boolean lastTime) {
         CompletableFuture<Map<String, Long>> result = new CompletableFuture<>();
-        HashMap<String, Long> times = new HashMap<>();
         Bukkit.getScheduler().runTaskAsynchronously(main, () -> {
-            for (File file : Objects.requireNonNull(new File(main.getDataFolder(), "parkours").listFiles())) {
-                String parkour = file.getName().replace(".yml", "");
-                try {
-                    if (hasData(uuid, parkour)) {
-                        times.put(parkour, getLastTime(uuid, parkour));
-                    } else {
-                        createData(uuid, parkour);
-                        times.put(parkour, 0L);
+            HashMap<String, Long> times = new HashMap<>();
+            try {
+                List<String> parkours = resolveParkourIds();
+                try (Connection connection = hikari.getConnection()) {
+                    Map<String, long[]> existing = new HashMap<>();
+                    try (PreparedStatement ps = connection.prepareStatement(
+                            "SELECT parkourID, lastTime, bestTime FROM ap_times WHERE UUID = ?")) {
+                        ps.setString(1, uuid.toString());
+                        try (ResultSet rs = ps.executeQuery()) {
+                            while (rs.next()) {
+                                existing.put(rs.getString("parkourID"),
+                                        new long[]{rs.getLong("lastTime"), rs.getLong("bestTime")});
+                            }
+                        }
                     }
-                } catch (SQLException e) {
-                    e.printStackTrace();
+                    try (PreparedStatement insert = connection.prepareStatement(
+                            "INSERT IGNORE INTO ap_times (UUID,parkourID,lastTime,bestTime) VALUES(?,?,0,0)")) {
+                        for (String parkour : parkours) {
+                            long[] row = existing.get(parkour);
+                            if (row != null) {
+                                times.put(parkour, lastTime ? row[0] : row[1]);
+                            } else {
+                                insert.setString(1, uuid.toString());
+                                insert.setString(2, parkour);
+                                insert.addBatch();
+                                times.put(parkour, 0L);
+                            }
+                        }
+                        insert.executeBatch();
+                    }
                 }
+            } catch (Exception e) {
+                e.printStackTrace();
             }
-            result.complete(times);
+            Bukkit.getScheduler().runTask(main, () -> result.complete(times));
         });
         return result;
     }
 
-    public CompletableFuture<Map<String, Long>> getPlayerBestTimes(UUID uuid) {
-        CompletableFuture<Map<String, Long>> result = new CompletableFuture<>();
-        HashMap<String, Long> times = new HashMap<>();
-        Bukkit.getScheduler().runTaskAsynchronously(main, () -> {
-            for (File file : Objects.requireNonNull(new File(main.getDataFolder(), "parkours").listFiles())) {
-                String parkour = file.getName().replace(".yml", "");
-                try {
-                    if (hasData(uuid, parkour)) {
-                        times.put(parkour, getBestTime(uuid, parkour));
-                    } else {
-                        createData(uuid, parkour);
-                        times.put(parkour, 0L);
-                    }
-                } catch (SQLException e) {
-                    e.printStackTrace();
+    private List<String> resolveParkourIds() {
+        Set<String> ids = main.getParkourHandler().getParkours().keySet();
+        if (!ids.isEmpty()) {
+            return new ArrayList<>(ids);
+        }
+        List<String> fromDisk = new ArrayList<>();
+        File dir = new File(main.getDataFolder(), "courses");
+        File[] files = dir.listFiles();
+        if (files != null) {
+            for (File file : files) {
+                String name = file.getName();
+                if (name.endsWith(".yml")) {
+                    fromDisk.add(name.substring(0, name.length() - 4));
                 }
             }
-            result.complete(times);
-        });
-        return result;
+        }
+        return fromDisk;
     }
 
     public CompletableFuture<List<LeaderboardEntry>> getParkourBestTimes(String id, int amount) {
         CompletableFuture<List<LeaderboardEntry>> result = new CompletableFuture<>();
 
         Bukkit.getScheduler().runTaskAsynchronously(main, () -> {
-            PreparedStatement ps = null;
-            ResultSet rs = null;
             List<LeaderboardEntry> times = new ArrayList<>();
-            Connection connection = null;
-            try {
-                connection = hikari.getConnection();
-                ps = connection.prepareStatement("SELECT * FROM ap_times WHERE bestTime != 0 AND parkourID = ? ORDER BY bestTime ASC LIMIT ?");
+            // Single connection + JOIN — never nest getPlayerName() while holding a pool connection
+            try (Connection connection = hikari.getConnection();
+                 PreparedStatement ps = connection.prepareStatement(
+                         "SELECT t.UUID, t.bestTime, p.NAME FROM ap_times t "
+                                 + "LEFT JOIN ap_playernames p ON t.UUID = p.UUID "
+                                 + "WHERE t.bestTime != 0 AND t.parkourID = ? "
+                                 + "ORDER BY t.bestTime ASC LIMIT ?")) {
                 ps.setString(1, id);
                 ps.setInt(2, amount);
 
-                rs = ps.executeQuery();
-                while (rs.next()) {
-                    UUID uuid = UUID.fromString(rs.getString("UUID"));
-                    if(main.getLeaderboardHandler().getPlayerNames().containsKey(uuid)) {
-                        times.add(new LeaderboardEntry(main.getLeaderboardHandler().getPlayerNames().get(uuid), rs.getLong("bestTime")));
-                    } else {
-                        String playerName = getPlayerName(uuid.toString());
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        UUID uuid = UUID.fromString(rs.getString("UUID"));
+                        String playerName = main.getLeaderboardHandler().getPlayerNames().get(uuid);
+                        if (playerName == null) {
+                            playerName = rs.getString("NAME");
+                            if (playerName == null) playerName = "";
+                            main.getLeaderboardHandler().getPlayerNames().put(uuid, playerName);
+                        }
                         times.add(new LeaderboardEntry(playerName, rs.getLong("bestTime")));
-                        main.getLeaderboardHandler().getPlayerNames().put(uuid, playerName);
                     }
                 }
 
                 Bukkit.getScheduler().runTask(main, () -> result.complete(times));
             } catch (SQLException e) {
                 e.printStackTrace();
-            } finally {
-                if(ps != null) {
-                    try {
-                        ps.close();
-                    } catch (SQLException e) {
-                        e.printStackTrace();
-                    }
-                }
-                if(rs != null) {
-                    try {
-                        rs.close();
-                    } catch (SQLException e) {
-                        e.printStackTrace();
-                    }
-                }
-                if(connection != null) {
-                    try {
-                        connection.close();
-                    } catch (SQLException e) {
-                        e.printStackTrace();
-                    }
-                }
+                Bukkit.getScheduler().runTask(main, () -> result.complete(times));
             }
         });
 

@@ -36,8 +36,13 @@ public class ConfigUpdater {
         newReader.close();
 
         FileConfiguration oldConfig = YamlConfiguration.loadConfiguration(toUpdate);
-        FileConfiguration newConfig = YamlConfiguration.loadConfiguration(new InputStreamReader(plugin.getResource(resourceName)));
-        BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(toUpdate), StandardCharsets.UTF_8));
+        FileConfiguration newConfig = YamlConfiguration.loadConfiguration(
+                new InputStreamReader(plugin.getResource(resourceName), StandardCharsets.UTF_8));
+        // Never wipe the live config if the jar resource failed to parse
+        if (newConfig.getKeys(true).isEmpty()) {
+            plugin.getLogger().severe("ConfigUpdater: jar resource '" + resourceName + "' is empty/invalid — skipping update");
+            return;
+        }
 
         List<String> ignoredSectionsArrayList = new ArrayList<>(ignoredSections);
         //ignoredSections can ONLY contain configurations sections
@@ -45,7 +50,30 @@ public class ConfigUpdater {
 
         Yaml yaml = new Yaml();
         Map<String, String> comments = parseComments(newLines, ignoredSectionsArrayList, oldConfig, yaml);
-        write(newConfig, oldConfig, comments, ignoredSectionsArrayList, writer, yaml);
+        // Atomic write: never truncate the live config until the temp file is fully written
+        File tempFile = new File(toUpdate.getAbsolutePath() + ".tmp");
+        BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(tempFile), StandardCharsets.UTF_8));
+        try {
+            write(newConfig, oldConfig, comments, ignoredSectionsArrayList, writer, yaml);
+        } catch (IOException e) {
+            writer.close();
+            if (tempFile.exists() && !tempFile.delete()) {
+                plugin.getLogger().warning("ConfigUpdater: could not delete failed temp file " + tempFile.getName());
+            }
+            throw e;
+        }
+        writer.close();
+        if (toUpdate.exists() && !toUpdate.delete()) {
+            plugin.getLogger().severe("ConfigUpdater: could not replace " + toUpdate.getName());
+            return;
+        }
+        if (!tempFile.renameTo(toUpdate)) {
+            // Fallback copy
+            java.nio.file.Files.copy(tempFile.toPath(), toUpdate.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            if (!tempFile.delete()) {
+                plugin.getLogger().warning("ConfigUpdater: leftover temp file " + tempFile.getName());
+            }
+        }
     }
 
     //Write method doing the work.
@@ -302,7 +330,12 @@ public class ConfigUpdater {
     }
 
     private static String getPrefixSpaces(int indents) {
-        return "  ".repeat(Math.max(0, indents));
+        int n = Math.max(0, indents);
+        StringBuilder sb = new StringBuilder(n * 2);
+        for (int i = 0; i < n; i++) {
+            sb.append("  ");
+        }
+        return sb.toString();
     }
 
     private static void appendPrefixSpaces(StringBuilder builder, int indents) {

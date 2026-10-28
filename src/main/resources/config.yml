@@ -17,12 +17,14 @@ Language: EN
 
 # DATABASE DETAILS
 MySQL:
-    Enabled: false
-    Host: localhost
-    Port: 3306
-    User: root
-    Password: example
-    Database: aparkour
+  Enabled: false
+  Host: localhost
+  Port: 3306
+  User: root
+  Password: example
+  Database: aparkour
+  # HikariCP pool size (2-16)
+  PoolSize: 6
 
 
 # PLAYER GAMEMODE WHILE PLAYING IN PARKOUR

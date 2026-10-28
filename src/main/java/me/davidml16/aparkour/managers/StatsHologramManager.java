@@ -1,15 +1,12 @@
 package me.davidml16.aparkour.managers;
 
-import me.davidml16.aparkour.Main;
-import me.davidml16.aparkour.data.Parkour;
-import me.filoghost.holographicdisplays.api.HolographicDisplaysAPI;
-import me.filoghost.holographicdisplays.api.hologram.Hologram;
-import me.filoghost.holographicdisplays.api.hologram.VisibilitySettings;
-import me.filoghost.holographicdisplays.api.hologram.line.TextHologramLine;
-import org.bukkit.entity.Player;
-
+import eu.decentsoftware.holograms.api.holograms.Hologram;
 import java.util.ArrayList;
 import java.util.List;
+import me.davidml16.aparkour.Main;
+import me.davidml16.aparkour.data.Parkour;
+import me.davidml16.aparkour.utils.HologramUtil;
+import org.bukkit.entity.Player;
 
 public class StatsHologramManager {
 
@@ -38,14 +35,11 @@ public class StatsHologramManager {
                         .replaceAll("%time%", ColorManager.translate(main.getLanguageHandler().getMessage("Times.Loading")))
                         .replaceAll("%parkour%", parkour.getName()));
 
-				Hologram hologram = HolographicDisplaysAPI.get(main).createHologram(parkour.getStatsHologram().clone().add(0.5D, 2.0D, 0.5D));
-				VisibilitySettings visibilityManager = hologram.getVisibilitySettings();
-
-				visibilityManager.setIndividualVisibility(p, VisibilitySettings.Visibility.VISIBLE);
-				visibilityManager.setGlobalVisibility(VisibilitySettings.Visibility.HIDDEN);
-
-				hologram.getLines().insertText(0, lines.get(0));
-				hologram.getLines().insertText(1, lines.get(1));
+				Hologram hologram = HologramUtil.createPersonal(
+						HologramUtil.statsId(p, parkour.getId()),
+						parkour.getStatsHologram().clone().add(0.5D, 2.0D, 0.5D),
+						p,
+						lines);
 
 				main.getPlayerDataHandler().getData(p).getHolograms().put(parkour.getId(), hologram);
 			}
@@ -73,8 +67,8 @@ public class StatsHologramManager {
 
 				List<String> lines = getLines(parkour, p, bestTime);
 
-				((TextHologramLine) hologram.getLines().get(0)).setText(lines.get(0));
-				((TextHologramLine) hologram.getLines().get(1)).setText(lines.get(1));
+				HologramUtil.setLine(hologram, 0, lines.get(0));
+				HologramUtil.setLine(hologram, 1, lines.get(1));
 			}
 		}
 	}
@@ -121,17 +115,17 @@ public class StatsHologramManager {
 	public void removeStatsHologram(Player p, String id) {
 		if (main.isHologramsEnabled()) {
 			if(main.getPlayerDataHandler().getData(p).getHolograms().containsKey(id)) {
-				main.getPlayerDataHandler().getData(p).getHolograms().get(id).delete();
+				HologramUtil.delete(main.getPlayerDataHandler().getData(p).getHolograms().get(id));
 				main.getPlayerDataHandler().getData(p).getHolograms().remove(id);
 			}
 		}
 	}
 
 	public void reloadStatsHolograms() {
-		if (main.isHologramsEnabled()) {
-			for (Hologram hologram : HolographicDisplaysAPI.get(main).getHolograms()) {
-				hologram.delete();
-			}
+		if (!main.isHologramsEnabled()) return;
+		for (Player online : org.bukkit.Bukkit.getOnlinePlayers()) {
+			removeStatsHolograms(online);
+			loadStatsHolograms(online);
 		}
 	}
 

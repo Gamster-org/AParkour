@@ -15,8 +15,7 @@ import me.davidml16.aparkour.placeholders.PlaceholderHook;
 import me.davidml16.aparkour.tasks.HologramTask;
 import me.davidml16.aparkour.tasks.ReturnTask;
 import me.davidml16.aparkour.utils.*;
-import me.filoghost.holographicdisplays.api.HolographicDisplaysAPI;
-import me.filoghost.holographicdisplays.api.hologram.Hologram;
+import me.davidml16.aparkour.utils.HologramUtil;
 import net.milkbowl.vault.chat.Chat;
 import org.bukkit.Bukkit;
 import org.bukkit.command.ConsoleCommandSender;
@@ -76,6 +75,7 @@ public class Main extends JavaPlugin {
     private boolean parkourItemsEnabled;
     private boolean kickParkourOnFail;
     private boolean joinByGUI;
+    private volatile boolean coursesReady;
 
     private Chat chat;
 
@@ -94,11 +94,11 @@ public class Main extends JavaPlugin {
 
         hologramsEnabled = getConfig().getBoolean("Hologram.Enabled");
         if (isHologramsEnabled()) {
-            if (!Bukkit.getPluginManager().isPluginEnabled("HolographicDisplays")) {
-                getLogger().severe("*** HolographicDisplays is not installed or not enabled. ***");
-                getLogger().severe("*** This plugin will be disabled. ***");
-                setEnabled(false);
-                return;
+            if (Bukkit.getPluginManager().getPlugin("DecentHolograms") == null
+                    || !Bukkit.getPluginManager().isPluginEnabled("DecentHolograms")) {
+                getLogger().severe("*** DecentHolograms is not installed or not enabled yet. ***");
+                getLogger().severe("*** Parkour holograms will be disabled. ***");
+                hologramsEnabled = false;
             }
         }
 
@@ -123,11 +123,9 @@ public class Main extends JavaPlugin {
         plateManager = new PlateManager();
 
         parkourHandler = new ParkourHandler(this);
-        parkourHandler.loadParkours();
-        parkourHandler.loadHolograms();
+        // Parkours load AFTER MyWorlds (delayed) — Location.deserialize needs worlds loaded
 
         rewardHandler = new RewardHandler(this);
-        rewardHandler.loadRewards();
 
         databaseHandler = new DatabaseHandler(this);
         databaseHandler.openConnection();
@@ -143,36 +141,19 @@ public class Main extends JavaPlugin {
         pluginManager = new PluginManager(this);
 
         statsGUI = new PlayerStats_GUI(this);
-
         playParkourGUI = new PlayParkour_GUI(this);
-
         configGUI = new MainConfig_GUI(this);
-        configGUI.loadGUI();
-
         walkableBlocksGUI = new WalkableBlocks_GUI(this);
-        walkableBlocksGUI.loadGUI();
-
         rewardsGUI = new Rewards_GUI(this);
-        rewardsGUI.loadGUI();
-
         checkpointsGUI = new Checkpoints_GUI(this);
-        checkpointsGUI.loadGUI();
-
         hologramsGUI = new Holograms_GUI(this);
-        hologramsGUI.loadGUI();
-
         titlesGUI = new Titles_GUI(this);
-        titlesGUI.loadGUI();
-
         miscellaneousGUI = new Miscellaneous_GUI(this);
-        miscellaneousGUI.loadGUI();
 
         topHologramManager = new TopHologramManager(this, getConfig().getInt("Hologram.ReloadInterval"));
-        topHologramManager.loadTopHolograms();
         topHologramManager.restartTimeLeft();
 
         hologramTask = new HologramTask(this);
-        hologramTask.start();
 
         ReturnTask returnTask = new ReturnTask(this);
         returnTask.start();
@@ -191,12 +172,6 @@ public class Main extends JavaPlugin {
         registerCommands();
         RandomFirework.loadFireworks();
 
-        for (Player p : Bukkit.getOnlinePlayers()) {
-            playerDataHandler.loadPlayerData(p);
-            databaseHandler.getDatabase().updatePlayerName(p);
-            statsHologramManager.loadStatsHolograms(p);
-        }
-
         if (Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
             new PlaceholderHook(this).register();
         }
@@ -210,7 +185,24 @@ public class Main extends JavaPlugin {
         log.sendMessage(ColorManager.translate("  &eAParkour Enabled!"));
         log.sendMessage(ColorManager.translate("    &aVersion: &b" + pdf.getVersion()));
         log.sendMessage(ColorManager.translate("    &aAuthor: &b" + pdf.getAuthors().get(0)));
+        log.sendMessage(ColorManager.translate("    &7Waiting for worlds, then loading courses..."));
         log.sendMessage("");
+
+        // MyWorlds loads worlds after we enable — poll until worlds exist (max ~20s)
+        coursesReady = false;
+        Bukkit.getScheduler().runTaskLater(this, new Runnable() {
+            int tries = 0;
+            @Override
+            public void run() {
+                if (!isEnabled()) return;
+                tries++;
+                if (Bukkit.getWorlds().size() <= 1 && tries < 15) {
+                    Bukkit.getScheduler().runTaskLater(Main.this, this, 40L);
+                    return;
+                }
+                loadCoursesAfterWorlds();
+            }
+        }, 40L);
 
         if(getConfig().getBoolean("CheckUpdates")) {
             Bukkit.getScheduler().runTaskAsynchronously(this, () -> {
@@ -236,22 +228,67 @@ public class Main extends JavaPlugin {
 
     public void onDisable() {
         PluginDescriptionFile pdf = getDescription();
-        log.sendMessage("");
-        log.sendMessage(ColorManager.translate("  &eAParkour Disabled!"));
-        log.sendMessage(ColorManager.translate("    &aVersion: &b" + pdf.getVersion()));
-        log.sendMessage(ColorManager.translate("    &aAuthor: &b" + pdf.getAuthors().get(0)));
-        log.sendMessage("");
-
-        pluginManager.removePlayersFromParkour();
-
-        if(isHologramsEnabled()) {
-            for (Hologram hologram : HolographicDisplaysAPI.get(this).getHolograms()) {
-                hologram.delete();
-            }
+        if (log != null) {
+            log.sendMessage("");
+            log.sendMessage(ColorManager.translate("  &eAParkour Disabled!"));
+            log.sendMessage(ColorManager.translate("    &aVersion: &b" + pdf.getVersion()));
+            log.sendMessage(ColorManager.translate("    &aAuthor: &b" + pdf.getAuthors().get(0)));
+            log.sendMessage("");
         }
 
-        hologramTask.stop();
-        databaseHandler.getDatabase().close();
+        if (pluginManager != null) {
+            pluginManager.removePlayersFromParkour();
+        }
+
+        if (isHologramsEnabled()) {
+            HologramUtil.clearAllManaged();
+        }
+
+        if (hologramTask != null) {
+            hologramTask.stop();
+        }
+        if (databaseHandler != null && databaseHandler.getDatabase() != null) {
+            databaseHandler.getDatabase().close();
+        }
+    }
+
+    /** Load courses/holograms/GUIs once MyWorlds (and other) worlds exist. */
+    private void loadCoursesAfterWorlds() {
+        if (!isEnabled()) {
+            return;
+        }
+        log.sendMessage(ColorManager.translate(""));
+        log.sendMessage(ColorManager.translate("  &eLoading courses (worlds ready):"));
+
+        parkourHandler.loadParkours();
+        parkourHandler.loadHolograms();
+        rewardHandler.loadRewards();
+
+        configGUI.loadGUI();
+        walkableBlocksGUI.loadGUI();
+        rewardsGUI.loadGUI();
+        checkpointsGUI.loadGUI();
+        hologramsGUI.loadGUI();
+        titlesGUI.loadGUI();
+        miscellaneousGUI.loadGUI();
+
+        topHologramManager.loadTopHolograms();
+        hologramTask.start();
+
+        coursesReady = true;
+
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            playerDataHandler.loadPlayerData(p);
+            databaseHandler.getDatabase().updatePlayerName(p);
+            statsHologramManager.loadStatsHolograms(p);
+        }
+
+        log.sendMessage(ColorManager.translate("  &aCourses ready!"));
+        log.sendMessage(ColorManager.translate(""));
+    }
+
+    public boolean isCoursesReady() {
+        return coursesReady;
     }
 
     private void setupChat() {

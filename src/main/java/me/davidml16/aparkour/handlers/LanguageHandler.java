@@ -45,11 +45,19 @@ public class LanguageHandler {
 	}
 
 	public String getMessage(String message) {
-		return ColorManager.translate(messages.get(message).replaceAll("%prefix%", messages.get("Prefix")));
+		String raw = messages.get(message);
+		if (raw == null) {
+			return message;
+		}
+		String prefix = messages.get("Prefix");
+		if (prefix == null) {
+			prefix = "";
+		}
+		return ColorManager.translate(raw.replaceAll("%prefix%", prefix));
 	}
 
 	public String checkLanguage(String lang) {
-		File f = new File("plugins/AParkour/language/messages_" + lang + ".yml");
+		File f = new File(main.getDataFolder(), "language/messages_" + lang + ".yml");
 		if(f.exists())
 			return lang;
 		return "en";
@@ -59,7 +67,7 @@ public class LanguageHandler {
 		Main.log.sendMessage(ColorManager.translate(""));
 		Main.log.sendMessage(ColorManager.translate("  &eLoading language:"));
 
-		File f = new File("plugins/AParkour/language/messages_" + language + ".yml");
+		File f = new File(main.getDataFolder(), "language/messages_" + language + ".yml");
 		YamlConfiguration c = YamlConfiguration.loadConfiguration(f);
 
 		for(String key : c.getKeys(true)) {

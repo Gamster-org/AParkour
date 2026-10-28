@@ -48,13 +48,13 @@ public class TabCompleter_AParkour implements TabCompleter {
 			}
 		} else if (args[0].equalsIgnoreCase("remove")) {
 			if (main.getPlayerDataHandler().playerHasPermission(p, "aparkour.admin")) {
-				for (File file : Objects.requireNonNull(new File(main.getDataFolder(), "parkours").listFiles())) {
+				for (File file : Objects.requireNonNull(new File(main.getDataFolder(), "courses").listFiles())) {
 					list.add(file.getName().replace(".yml", ""));
 				}
 			}
 		} else if (args[0].equalsIgnoreCase("setup")) {
 			if (main.getPlayerDataHandler().playerHasPermission(p, "aparkour.admin")) {
-				for (File file : Objects.requireNonNull(new File(main.getDataFolder(), "parkours").listFiles())) {
+				for (File file : Objects.requireNonNull(new File(main.getDataFolder(), "courses").listFiles())) {
 					list.add(file.getName().replace(".yml", ""));
 				}
 			}

@@ -102,6 +102,10 @@ public class Event_Others implements Listener {
     @EventHandler
     public void onJoin(PlayerJoinEvent e) {
         Player p = e.getPlayer();
+        // Avoid double-load / empty parkour set during MyWorlds delayed boot
+        if (!main.isCoursesReady()) {
+            return;
+        }
         main.getPlayerDataHandler().loadPlayerData(p);
         main.getDatabaseHandler().updatePlayerName(p);
     }
@@ -110,7 +114,9 @@ public class Event_Others implements Listener {
     public void onQuit(PlayerQuitEvent e) {
         Player p = e.getPlayer();
 
-        main.getStatsHologramManager().removeStatsHolograms(p);
+        if (main.getPlayerDataHandler().playerExists(p)) {
+            main.getStatsHologramManager().removeStatsHolograms(p);
+        }
         main.getStatsGUI().getOpened().remove(p.getUniqueId());
         main.getConfigGUI().getOpened().remove(p.getUniqueId());
         main.getWalkableBlocksGUI().getOpened().remove(p.getUniqueId());
@@ -125,7 +131,7 @@ public class Event_Others implements Listener {
             main.getParkourHandler().resetPlayer(p);
         }
 
-        main.getPlayerDataHandler().getPlayersData().remove(p.getUniqueId());
+        main.getPlayerDataHandler().unloadPlayer(p);
 
         main.getDatabaseHandler().updatePlayerName(p);
     }

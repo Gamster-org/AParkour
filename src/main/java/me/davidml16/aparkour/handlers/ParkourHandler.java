@@ -7,8 +7,8 @@ import me.davidml16.aparkour.data.Reward;
 import me.davidml16.aparkour.data.WalkableBlock;
 import me.davidml16.aparkour.managers.ColorManager;
 import me.davidml16.aparkour.utils.ItemBuilder;
-import me.filoghost.holographicdisplays.api.HolographicDisplaysAPI;
-import me.filoghost.holographicdisplays.api.hologram.Hologram;
+import eu.decentsoftware.holograms.api.holograms.Hologram;
+import me.davidml16.aparkour.utils.HologramUtil;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -62,7 +62,7 @@ public class ParkourHandler {
 	}
 
 	public boolean createParkour(String id) {
-		File file = new File(main.getDataFolder(), "parkours/" + id + ".yml");
+		File file = new File(main.getDataFolder(), "courses/" + id + ".yml");
 		if(!file.exists()) {
 			try {
 				file.createNewFile();
@@ -109,14 +109,14 @@ public class ParkourHandler {
 		parkourFiles.clear();
 		parkours.clear();
 
-		File directory = new File(main.getDataFolder(), "parkours");
+		File directory = new File(main.getDataFolder(), "courses");
 		if(!directory.exists()) {
 			directory.mkdir();
 		}
 
 		Main.log.sendMessage(ColorManager.translate(""));
 		Main.log.sendMessage(ColorManager.translate("  &eLoading parkours:"));
-		File[] allFiles = new File(main.getDataFolder(), "parkours").listFiles();
+		File[] allFiles = new File(main.getDataFolder(), "courses").listFiles();
 		for (File file : allFiles) {
 			String id = file.getName().toLowerCase().replace(".yml", "");
 
@@ -273,35 +273,7 @@ public class ParkourHandler {
 	public void loadHolograms() {
 		if(main.isHologramsEnabled()) {
 			for (Parkour parkour : parkours.values()) {
-				if (parkour.getStart().isHologramEnabled()) {
-					Hologram hologram = HolographicDisplaysAPI.get(main).createHologram(
-							parkour.getStart().getLocation().clone().add(0.5D, parkour.getStart().getHologramDistance(), 0.5D));
-					hologram.getLines().appendText(main.getLanguageHandler().getMessage("Holograms.Plates.Start.Line1"));
-					hologram.getLines().appendText(main.getLanguageHandler().getMessage("Holograms.Plates.Start.Line2"));
-					parkour.getStart().setHologram(hologram);
-				}
-				if (parkour.getEnd().isHologramEnabled()) {
-					Hologram hologram = HolographicDisplaysAPI.get(main).createHologram(
-							parkour.getEnd().getLocation().clone().add(0.5D, parkour.getEnd().getHologramDistance(), 0.5D));
-					hologram.getLines().appendText(main.getLanguageHandler().getMessage("Holograms.Plates.End.Line1"));
-					hologram.getLines().appendText(main.getLanguageHandler().getMessage("Holograms.Plates.End.Line2"));
-					parkour.getEnd().setHologram(hologram);
-				}
-				if (!parkour.getCheckpoints().isEmpty()) {
-					int iterator = 1;
-					for (Plate checkpoint : parkour.getCheckpoints()) {
-						if (checkpoint.isHologramEnabled()) {
-							Hologram hologram = HolographicDisplaysAPI.get(main).createHologram(
-									checkpoint.getLocation().clone().add(0.5D, checkpoint.getHologramDistance(), 0.5D));
-							hologram.getLines().appendText(main.getLanguageHandler().getMessage("Holograms.Plates.Checkpoint.Line1")
-									.replaceAll("%checkpoint%", Integer.toString(iterator)));
-							hologram.getLines().appendText(main.getLanguageHandler().getMessage("Holograms.Plates.Checkpoint.Line2")
-									.replaceAll("%checkpoint%", Integer.toString(iterator)));
-							checkpoint.setHologram(hologram);
-							iterator++;
-						}
-					}
-				}
+				loadHolograms(parkour);
 			}
 		}
 	}
@@ -309,29 +281,32 @@ public class ParkourHandler {
 	public void loadHolograms(Parkour parkour) {
 		if(main.isHologramsEnabled()) {
 			if (parkour.getStart().isHologramEnabled()) {
-				Hologram hologram = HolographicDisplaysAPI.get(main).createHologram(
-						parkour.getStart().getLocation().clone().add(0.5D, parkour.getStart().getHologramDistance(), 0.5D));
-				hologram.getLines().appendText(main.getLanguageHandler().getMessage("Holograms.Plates.Start.Line1"));
-				hologram.getLines().appendText(main.getLanguageHandler().getMessage("Holograms.Plates.Start.Line2"));
+				Hologram hologram = HologramUtil.create(
+						HologramUtil.plateStartId(parkour.getId()),
+						parkour.getStart().getLocation().clone().add(0.5D, parkour.getStart().getHologramDistance(), 0.5D),
+						main.getLanguageHandler().getMessage("Holograms.Plates.Start.Line1"),
+						main.getLanguageHandler().getMessage("Holograms.Plates.Start.Line2"));
 				parkour.getStart().setHologram(hologram);
 			}
 			if (parkour.getEnd().isHologramEnabled()) {
-				Hologram hologram = HolographicDisplaysAPI.get(main).createHologram(
-						parkour.getEnd().getLocation().clone().add(0.5D, parkour.getEnd().getHologramDistance(), 0.5D));
-				hologram.getLines().appendText(main.getLanguageHandler().getMessage("Holograms.Plates.End.Line1"));
-				hologram.getLines().appendText(main.getLanguageHandler().getMessage("Holograms.Plates.End.Line2"));
+				Hologram hologram = HologramUtil.create(
+						HologramUtil.plateEndId(parkour.getId()),
+						parkour.getEnd().getLocation().clone().add(0.5D, parkour.getEnd().getHologramDistance(), 0.5D),
+						main.getLanguageHandler().getMessage("Holograms.Plates.End.Line1"),
+						main.getLanguageHandler().getMessage("Holograms.Plates.End.Line2"));
 				parkour.getEnd().setHologram(hologram);
 			}
 			if (!parkour.getCheckpoints().isEmpty()) {
 				int iterator = 1;
 				for (Plate checkpoint : parkour.getCheckpoints()) {
 					if (checkpoint.isHologramEnabled()) {
-						Hologram hologram = HolographicDisplaysAPI.get(main).createHologram(
-								checkpoint.getLocation().clone().add(0.5D, checkpoint.getHologramDistance(), 0.5D));
-						hologram.getLines().appendText(main.getLanguageHandler().getMessage("Holograms.Plates.Checkpoint.Line1")
-								.replaceAll("%checkpoint%", Integer.toString(iterator)));
-						hologram.getLines().appendText(main.getLanguageHandler().getMessage("Holograms.Plates.Checkpoint.Line2")
-								.replaceAll("%checkpoint%", Integer.toString(iterator)));
+						Hologram hologram = HologramUtil.create(
+								HologramUtil.plateCheckpointId(parkour.getId(), iterator),
+								checkpoint.getLocation().clone().add(0.5D, checkpoint.getHologramDistance(), 0.5D),
+								main.getLanguageHandler().getMessage("Holograms.Plates.Checkpoint.Line1")
+										.replaceAll("%checkpoint%", Integer.toString(iterator)),
+								main.getLanguageHandler().getMessage("Holograms.Plates.Checkpoint.Line2")
+										.replaceAll("%checkpoint%", Integer.toString(iterator)));
 						checkpoint.setHologram(hologram);
 						iterator++;
 					}
@@ -348,11 +323,14 @@ public class ParkourHandler {
 			checkpoint.setHologramEnabled(enabled);
 			checkpoint.setHologramDistance(distance);
 			if (enabled) {
-				Hologram hologram = HolographicDisplaysAPI.get(main).createHologram(checkpoint.getLocation().clone().add(0.5D, checkpoint.getHologramDistance(), 0.5D));
-				hologram.getLines().appendText(main.getLanguageHandler().getMessage("Holograms.Plates.Checkpoint.Line1")
-						.replaceAll("%checkpoint%", Integer.toString(parkour.getCheckpoints().size())));
-				hologram.getLines().appendText(main.getLanguageHandler().getMessage("Holograms.Plates.Checkpoint.Line2")
-						.replaceAll("%checkpoint%", Integer.toString(parkour.getCheckpoints().size())));
+				int index = parkour.getCheckpoints().size();
+				Hologram hologram = HologramUtil.create(
+						HologramUtil.plateCheckpointId(parkour.getId(), index),
+						checkpoint.getLocation().clone().add(0.5D, checkpoint.getHologramDistance(), 0.5D),
+						main.getLanguageHandler().getMessage("Holograms.Plates.Checkpoint.Line1")
+								.replaceAll("%checkpoint%", Integer.toString(index)),
+						main.getLanguageHandler().getMessage("Holograms.Plates.Checkpoint.Line2")
+								.replaceAll("%checkpoint%", Integer.toString(index)));
 				checkpoint.setHologram(hologram);
 			}
 		}
@@ -362,7 +340,8 @@ public class ParkourHandler {
 		if (main.isHologramsEnabled()) {
 			for (Plate checkpoint : parkour.getCheckpoints()) {
 				if (checkpoint.isHologramEnabled()) {
-					checkpoint.getHologram().delete();
+					HologramUtil.delete(checkpoint.getHologram());
+					checkpoint.setHologram(null);
 				}
 			}
 		}
@@ -373,12 +352,13 @@ public class ParkourHandler {
 			int iterator = 1;
 			for (Plate checkpoint : parkour.getCheckpoints()) {
 				if (checkpoint.isHologramEnabled()) {
-					Hologram hologram = HolographicDisplaysAPI.get(main).createHologram(
-							checkpoint.getLocation().clone().add(0.5D, checkpoint.getHologramDistance(), 0.5D));
-					hologram.getLines().appendText(main.getLanguageHandler().getMessage("Holograms.Plates.Checkpoint.Line1")
-							.replaceAll("%checkpoint%", Integer.toString(iterator)));
-					hologram.getLines().appendText(main.getLanguageHandler().getMessage("Holograms.Plates.Checkpoint.Line2")
-							.replaceAll("%checkpoint%", Integer.toString(iterator)));
+					Hologram hologram = HologramUtil.create(
+							HologramUtil.plateCheckpointId(parkour.getId(), iterator),
+							checkpoint.getLocation().clone().add(0.5D, checkpoint.getHologramDistance(), 0.5D),
+							main.getLanguageHandler().getMessage("Holograms.Plates.Checkpoint.Line1")
+									.replaceAll("%checkpoint%", Integer.toString(iterator)),
+							main.getLanguageHandler().getMessage("Holograms.Plates.Checkpoint.Line2")
+									.replaceAll("%checkpoint%", Integer.toString(iterator)));
 					checkpoint.setHologram(hologram);
 					iterator++;
 				}
@@ -391,14 +371,18 @@ public class ParkourHandler {
 			Parkour parkour = parkours.get(id);
 			if(parkour != null) {
 				if (parkour.getStart().isHologramEnabled()) {
-					parkour.getStart().getHologram().delete();
+					HologramUtil.delete(parkour.getStart().getHologram());
+					parkour.getStart().setHologram(null);
 				}
 				if (parkour.getEnd().isHologramEnabled()) {
-					parkour.getEnd().getHologram().delete();
+					HologramUtil.delete(parkour.getEnd().getHologram());
+					parkour.getEnd().setHologram(null);
 				}
 				for (Plate checkpoint : parkour.getCheckpoints()) {
-					if (checkpoint.getHologram() != null)
-						checkpoint.getHologram().delete();
+					if (checkpoint.getHologram() != null) {
+						HologramUtil.delete(checkpoint.getHologram());
+						checkpoint.setHologram(null);
+					}
 				}
 			}
 		}

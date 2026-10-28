@@ -45,7 +45,7 @@ public class Titles_GUI implements Listener {
     }
 
     public void loadGUI() {
-        for (File file : Objects.requireNonNull(new File(main.getDataFolder(), "parkours").listFiles())) {
+        for (File file : Objects.requireNonNull(new File(main.getDataFolder(), "courses").listFiles())) {
             loadGUI(file.getName().toLowerCase().replace(".yml", ""));
         }
     }

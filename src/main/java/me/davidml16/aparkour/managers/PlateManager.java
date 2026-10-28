@@ -3,32 +3,30 @@ package me.davidml16.aparkour.managers;
 import me.davidml16.aparkour.data.Parkour;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.World;
 import org.bukkit.block.Block;
 
 public class PlateManager {
 
     public void loadPlates(Parkour parkour) {
-        Block start = parkour.getStart().getLocation().getWorld().getBlockAt(parkour.getStart().getLocation());
-        try {
-            if (start.getType() != Material.IRON_PLATE) {
-                start.setType(Material.IRON_PLATE);
-            }
-        } catch (NullPointerException ignored) {}
+        setPlate(parkour.getStart() != null ? parkour.getStart().getLocation() : null, Material.IRON_PLATE);
+        setPlate(parkour.getEnd() != null ? parkour.getEnd().getLocation() : null, Material.GOLD_PLATE);
 
-        try {
-            Block end = parkour.getEnd().getLocation().getWorld().getBlockAt(parkour.getEnd().getLocation());
-            if(end.getType() != Material.GOLD_PLATE) {
-                end.setType(Material.GOLD_PLATE);
-            }
-        } catch (NullPointerException ignored) {}
+        for (Location checkpoint : parkour.getCheckpointLocations()) {
+            setPlate(checkpoint, Material.IRON_PLATE);
+        }
+    }
 
-        for(Location checkpoint : parkour.getCheckpointLocations()) {
-            Block cp = checkpoint.getWorld().getBlockAt(checkpoint);
-            try {
-                if(cp.getType() != Material.IRON_PLATE) {
-                    cp.setType(Material.IRON_PLATE);
-                }
-            } catch (NullPointerException ignored) {}
+    private void setPlate(Location location, Material material) {
+        if (location == null) return;
+        World world = location.getWorld();
+        if (world == null) return;
+        try {
+            Block block = world.getBlockAt(location);
+            if (block.getType() != material) {
+                block.setType(material);
+            }
+        } catch (Exception ignored) {
         }
     }
 

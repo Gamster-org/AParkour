@@ -16,6 +16,7 @@
     </properties>
 
     <build>
+        <finalName>TKParkour</finalName>
         <defaultGoal>clean package</defaultGoal>
         <plugins>
             <plugin>
@@ -23,8 +24,8 @@
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.14.1</version>
                 <configuration>
-                    <source>11</source>
-                    <target>11</target>
+                    <source>1.8</source>
+                    <target>1.8</target>
                 </configuration>
             </plugin>
             <plugin>
@@ -81,10 +82,11 @@
             <scope>provided</scope>
         </dependency>
         <dependency>
-            <groupId>me.filoghost.holographicdisplays</groupId>
-            <artifactId>holographicdisplays-api</artifactId>
-            <version>3.0.0</version>
-            <scope>provided</scope>
+            <groupId>eu.decentsoftware</groupId>
+            <artifactId>DecentHolograms</artifactId>
+            <version>2.10.2</version>
+            <scope>system</scope>
+            <systemPath>${project.basedir}/../plugins/DecentHolograms-2.10.2.jar</systemPath>
         </dependency>
         <dependency>
             <groupId>me.clip</groupId>
@@ -96,6 +98,12 @@
             <groupId>com.zaxxer</groupId>
             <artifactId>HikariCP</artifactId>
             <version>3.4.2</version>
+        </dependency>
+        <!-- Java 8 / MySQL 5.x compatible JDBC (shaded into TKParkour) -->
+        <dependency>
+            <groupId>mysql</groupId>
+            <artifactId>mysql-connector-java</artifactId>
+            <version>5.1.49</version>
         </dependency>
         <dependency>
             <groupId>com.github.MilkBowl</groupId>

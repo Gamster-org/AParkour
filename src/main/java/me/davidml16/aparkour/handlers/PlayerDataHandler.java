@@ -10,13 +10,17 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.potion.PotionEffect;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 public class PlayerDataHandler {
 
 	public final HashMap<UUID, Profile> data = new HashMap<>();
+	private final Map<UUID, List<RepeatingTask>> pendingHologramTasks = new HashMap<>();
 
 	private final Main main;
 	public PlayerDataHandler(Main main) {
@@ -44,29 +48,51 @@ public class PlayerDataHandler {
 	}
 
 	public void loadPlayerData(Player p) {
+		unloadPendingTasks(p.getUniqueId());
+
 		Profile profile = new Profile(main, p.getUniqueId());
 		data.put(p.getUniqueId(), profile);
 
 		main.getStatsHologramManager().loadStatsHolograms(p);
 
 		main.getDatabaseHandler().getPlayerLastTimes(p.getUniqueId()).thenAccept(lastTimes ->
-				profile.setLastTimes((HashMap<String, Long>) lastTimes));
+				Bukkit.getScheduler().runTask(main, () -> profile.setLastTimes((HashMap<String, Long>) lastTimes)));
 
 		main.getDatabaseHandler().getPlayerBestTimes(p.getUniqueId()).thenAccept(bestTimes ->
-				profile.setBestTimes((HashMap<String, Long>) bestTimes));
+				Bukkit.getScheduler().runTask(main, () -> profile.setBestTimes((HashMap<String, Long>) bestTimes)));
 
+		List<RepeatingTask> tasks = new ArrayList<>();
 		for(String parkour : main.getParkourHandler().getParkours().keySet()) {
 			RepeatingTask task = new RepeatingTask(main, 0, 10) {
 				@Override
 				public void run() {
+					if (!p.isOnline()) {
+						cancel();
+						return;
+					}
 					if(main.getStatsHologramManager().haveParkourData(p, parkour)) {
 						main.getStatsHologramManager().reloadStatsHologram(p, parkour);
 						cancel();
 					}
 				}
 			};
+			tasks.add(task);
 		}
+		pendingHologramTasks.put(p.getUniqueId(), tasks);
+	}
 
+	public void unloadPlayer(Player p) {
+		unloadPendingTasks(p.getUniqueId());
+		data.remove(p.getUniqueId());
+	}
+
+	private void unloadPendingTasks(UUID uuid) {
+		List<RepeatingTask> tasks = pendingHologramTasks.remove(uuid);
+		if (tasks != null) {
+			for (RepeatingTask task : tasks) {
+				task.cancel();
+			}
+		}
 	}
 	
 	public void saveAllPlayerData() {

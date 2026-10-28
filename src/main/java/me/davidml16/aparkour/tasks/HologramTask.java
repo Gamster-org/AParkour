@@ -5,7 +5,7 @@ import org.bukkit.Bukkit;
 
 public class HologramTask {
 	
-	private int id;
+	private Integer id;
 
 	private final Main main;
 	public HologramTask(Main main) {
@@ -19,15 +19,21 @@ public class HologramTask {
 		}
 	}
 	
-	public int getId() { return id; }
+	public int getId() { return id != null ? id : -1; }
 
 	@SuppressWarnings("deprecation")
 	public void start() {
+		if (id != null) {
+			stop();
+		}
 		id = Bukkit.getServer().getScheduler().scheduleAsyncRepeatingTask(main, new Task(), 20L, 20);
 	}
 	
 	public void stop() {
-		Bukkit.getServer().getScheduler().cancelTask(id);
+		if (id != null) {
+			Bukkit.getServer().getScheduler().cancelTask(id);
+			id = null;
+		}
 	}
 	
 }

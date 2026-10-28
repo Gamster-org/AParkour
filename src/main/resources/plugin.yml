@@ -1,8 +1,9 @@
-name: AParkour
+name: TKParkour
 version: ${project.version}
 author: DavidML16
 main: me.davidml16.aparkour.Main
-softdepend: [HolographicDisplays, PlaceholderAPI, Vault, Multiverse-Core]
+depend: [DecentHolograms]
+softdepend: [ProtocolLib, PlaceholderAPI, Vault, Multiverse-Core, MyWorlds]
 commands:
     aparkour:
         description: Use this to see all commands.

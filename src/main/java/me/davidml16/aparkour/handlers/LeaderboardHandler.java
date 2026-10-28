@@ -3,6 +3,7 @@ package me.davidml16.aparkour.handlers;
 import me.davidml16.aparkour.Main;
 import me.davidml16.aparkour.data.LeaderboardEntry;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,7 +21,8 @@ public class LeaderboardHandler {
     }
 
     public List<LeaderboardEntry> getLeaderboard(String parkour) {
-        return leaderboards.get(parkour);
+        List<LeaderboardEntry> board = leaderboards.get(parkour);
+        return board != null ? board : Collections.<LeaderboardEntry>emptyList();
     }
 
     public void addLeaderboard(String id, List<LeaderboardEntry> times) {

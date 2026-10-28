@@ -56,17 +56,15 @@ public class ParkourAPI {
     }
 
     public long getBestTime(Player p, String parkour) {
-        if(main.getPlayerDataHandler().playerExists(p) && main.getPlayerDataHandler().getData(p).getLastTimes().containsKey(parkour)) {
-            return main.getPlayerDataHandler().getData(p).getBestTimes().get(parkour);
-        }
-        return 0;
+        if (p == null || !main.getPlayerDataHandler().playerExists(p)) return 0;
+        Long time = main.getPlayerDataHandler().getData(p).getBestTimes().get(parkour);
+        return time != null ? time : 0;
     }
 
     public String getBestTimeFormatted(Player p, String parkour) {
-        if(main.getPlayerDataHandler().playerExists(p) && main.getPlayerDataHandler().getData(p).getLastTimes().containsKey(parkour)) {
-            return main.getTimerManager().millisToString(main.getLanguageHandler().getMessage("Timer.Formats.ParkourTimer"),main.getPlayerDataHandler().getData(p).getBestTimes().get(parkour));
-        }
-        return main.getTimerManager().millisToString(main.getLanguageHandler().getMessage("Timer.Formats.ParkourTimer"),0);
+        long time = getBestTime(p, parkour);
+        return main.getTimerManager().millisToString(
+                main.getLanguageHandler().getMessage("Timer.Formats.ParkourTimer"), time);
     }
 
     public List<String> getParkoursIDs() {

@@ -46,7 +46,7 @@ public class SQLite implements Database {
                 Main.log.sendMessage(ColorManager.translate("    &aSQLite has been enabled!"));
             } catch (SQLException | ClassNotFoundException e) {
                 Main.log.sendMessage(ColorManager.translate("    &cSQLite has an error on the conection! Plugin disabled : Database needed"));
-                Bukkit.getPluginManager().disablePlugin(Bukkit.getPluginManager().getPlugin("AParkour"));
+                Bukkit.getPluginManager().disablePlugin(main);
             }
         }
     }
@@ -240,91 +240,106 @@ public class SQLite implements Database {
     }
 
     public CompletableFuture<Map<String, Long>> getPlayerLastTimes(UUID uuid) {
+        return loadPlayerTimes(uuid, true);
+    }
+
+    public CompletableFuture<Map<String, Long>> getPlayerBestTimes(UUID uuid) {
+        return loadPlayerTimes(uuid, false);
+    }
+
+    private CompletableFuture<Map<String, Long>> loadPlayerTimes(UUID uuid, boolean lastTime) {
         CompletableFuture<Map<String, Long>> result = new CompletableFuture<>();
-        HashMap<String, Long> times = new HashMap<>();
         Bukkit.getScheduler().runTaskAsynchronously(main, () -> {
-            for (File file : Objects.requireNonNull(new File(main.getDataFolder(), "parkours").listFiles())) {
-                String parkour = file.getName().replace(".yml", "");
-                try {
-                    if (hasData(uuid, parkour)) {
-                        times.put(parkour, getLastTime(uuid, parkour));
-                    } else {
-                        createData(uuid, parkour);
-                        times.put(parkour, 0L);
+            HashMap<String, Long> times = new HashMap<>();
+            try {
+                List<String> parkours = resolveParkourIds();
+                synchronized (this) {
+                    Map<String, long[]> existing = new HashMap<>();
+                    try (PreparedStatement ps = connection.prepareStatement(
+                            "SELECT parkourID, lastTime, bestTime FROM ap_times WHERE UUID = ?")) {
+                        ps.setString(1, uuid.toString());
+                        try (ResultSet rs = ps.executeQuery()) {
+                            while (rs.next()) {
+                                existing.put(rs.getString("parkourID"),
+                                        new long[]{rs.getLong("lastTime"), rs.getLong("bestTime")});
+                            }
+                        }
                     }
-                } catch (SQLException e) {
-                    e.printStackTrace();
+                    try (PreparedStatement insert = connection.prepareStatement(
+                            "INSERT OR IGNORE INTO ap_times (UUID,parkourID,lastTime,bestTime) VALUES(?,?,0,0)")) {
+                        for (String parkour : parkours) {
+                            long[] row = existing.get(parkour);
+                            if (row != null) {
+                                times.put(parkour, lastTime ? row[0] : row[1]);
+                            } else {
+                                insert.setString(1, uuid.toString());
+                                insert.setString(2, parkour);
+                                insert.addBatch();
+                                times.put(parkour, 0L);
+                            }
+                        }
+                        insert.executeBatch();
+                    }
                 }
+            } catch (Exception e) {
+                e.printStackTrace();
             }
-            result.complete(times);
+            Bukkit.getScheduler().runTask(main, () -> result.complete(times));
         });
         return result;
     }
 
-    public CompletableFuture<Map<String, Long>> getPlayerBestTimes(UUID uuid) {
-        CompletableFuture<Map<String, Long>> result = new CompletableFuture<>();
-        HashMap<String, Long> times = new HashMap<>();
-        Bukkit.getScheduler().runTaskAsynchronously(main, () -> {
-            for (File file : Objects.requireNonNull(new File(main.getDataFolder(), "parkours").listFiles())) {
-                String parkour = file.getName().replace(".yml", "");
-                try {
-                    if (hasData(uuid, parkour)) {
-                        times.put(parkour, getBestTime(uuid, parkour));
-                    } else {
-                        createData(uuid, parkour);
-                        times.put(parkour, 0L);
-                    }
-                } catch (SQLException e) {
-                    e.printStackTrace();
+    private List<String> resolveParkourIds() {
+        Set<String> ids = main.getParkourHandler().getParkours().keySet();
+        if (!ids.isEmpty()) {
+            return new ArrayList<>(ids);
+        }
+        List<String> fromDisk = new ArrayList<>();
+        File dir = new File(main.getDataFolder(), "courses");
+        File[] files = dir.listFiles();
+        if (files != null) {
+            for (File file : files) {
+                String name = file.getName();
+                if (name.endsWith(".yml")) {
+                    fromDisk.add(name.substring(0, name.length() - 4));
                 }
             }
-            result.complete(times);
-        });
-        return result;
+        }
+        return fromDisk;
     }
 
     public CompletableFuture<List<LeaderboardEntry>> getParkourBestTimes(String id, int amount) {
         CompletableFuture<List<LeaderboardEntry>> result = new CompletableFuture<>();
 
         Bukkit.getScheduler().runTaskAsynchronously(main, () -> {
-            PreparedStatement ps = null;
-            ResultSet rs = null;
             List<LeaderboardEntry> times = new ArrayList<>();
             try {
-                ps = connection.prepareStatement("SELECT * FROM ap_times WHERE bestTime != 0 AND parkourID = ? ORDER BY bestTime ASC LIMIT ?");
-                ps.setString(1, id);
-                ps.setInt(2, amount);
-
-                rs = ps.executeQuery();
-                while (rs.next()) {
-                    UUID uuid = UUID.fromString(rs.getString("UUID"));
-                    if(main.getLeaderboardHandler().getPlayerNames().containsKey(uuid)) {
-                        times.add(new LeaderboardEntry(main.getLeaderboardHandler().getPlayerNames().get(uuid), rs.getLong("bestTime")));
-                    } else {
-                        String playerName = getPlayerName(uuid.toString());
-                        times.add(new LeaderboardEntry(playerName, rs.getLong("bestTime")));
-                        main.getLeaderboardHandler().getPlayerNames().put(uuid, playerName);
+                synchronized (this) {
+                    try (PreparedStatement ps = connection.prepareStatement(
+                            "SELECT t.UUID, t.bestTime, p.NAME FROM ap_times t "
+                                    + "LEFT JOIN ap_playernames p ON t.UUID = p.UUID "
+                                    + "WHERE t.bestTime != 0 AND t.parkourID = ? "
+                                    + "ORDER BY t.bestTime ASC LIMIT ?")) {
+                        ps.setString(1, id);
+                        ps.setInt(2, amount);
+                        try (ResultSet rs = ps.executeQuery()) {
+                            while (rs.next()) {
+                                UUID uuid = UUID.fromString(rs.getString("UUID"));
+                                String playerName = main.getLeaderboardHandler().getPlayerNames().get(uuid);
+                                if (playerName == null) {
+                                    playerName = rs.getString("NAME");
+                                    if (playerName == null) playerName = "";
+                                    main.getLeaderboardHandler().getPlayerNames().put(uuid, playerName);
+                                }
+                                times.add(new LeaderboardEntry(playerName, rs.getLong("bestTime")));
+                            }
+                        }
                     }
                 }
-
                 Bukkit.getScheduler().runTask(main, () -> result.complete(times));
             } catch (SQLException e) {
                 e.printStackTrace();
-            } finally {
-                if(ps != null) {
-                    try {
-                        ps.close();
-                    } catch (SQLException e) {
-                        e.printStackTrace();
-                    }
-                }
-                if(rs != null) {
-                    try {
-                        rs.close();
-                    } catch (SQLException e) {
-                        e.printStackTrace();
-                    }
-                }
+                Bukkit.getScheduler().runTask(main, () -> result.complete(times));
             }
         });
 

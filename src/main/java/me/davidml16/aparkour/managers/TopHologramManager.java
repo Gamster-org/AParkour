@@ -1,21 +1,22 @@
 package me.davidml16.aparkour.managers;
 
+import eu.decentsoftware.holograms.api.holograms.Hologram;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import me.davidml16.aparkour.Main;
 import me.davidml16.aparkour.data.LeaderboardEntry;
 import me.davidml16.aparkour.data.Parkour;
-import me.filoghost.holographicdisplays.api.HolographicDisplaysAPI;
-import me.filoghost.holographicdisplays.api.hologram.Hologram;
-import me.filoghost.holographicdisplays.api.hologram.line.TextHologramLine;
+import me.davidml16.aparkour.utils.HologramUtil;
 import org.bukkit.Bukkit;
-
-import java.util.HashMap;
-import java.util.Map;
+import org.bukkit.World;
 
 public class TopHologramManager {
 
     private final Map<String, Hologram> holoHeader;
     private final Map<String, Hologram> holoBody;
-    private final Map<String, Hologram> holoFooter;  // Changed from TextHologramLine to Hologram
+    private final Map<String, Hologram> holoFooter;
 
     private int timeLeft;
     private int reloadInterval;
@@ -55,12 +56,19 @@ public class TopHologramManager {
     }
 
     public void loadTopHolograms() {
+        for (String id : new ArrayList<>(holoHeader.keySet())) {
+            removeHologram(id);
+        }
         holoBody.clear();
         holoHeader.clear();
         holoFooter.clear();
         if (main.isHologramsEnabled()) {
+            // Stagger DB loads so Hikari is not stampeded (1 tick apart)
+            int delay = 0;
             for (String parkour : main.getParkourHandler().getParkours().keySet()) {
-                loadTopHologram(parkour);
+                final String id = parkour;
+                Bukkit.getScheduler().runTaskLater(main, () -> loadTopHologram(id), delay);
+                delay++;
             }
         }
     }
@@ -68,50 +76,61 @@ public class TopHologramManager {
     public void loadTopHologram(String id) {
         if (main.isHologramsEnabled()) {
             Parkour parkour = main.getParkourHandler().getParkours().get(id);
+            if (parkour == null) return;
 
             main.getDatabaseHandler().getParkourBestTimes(parkour.getId(), 10).thenAccept(leaderboard -> {
                 main.getLeaderboardHandler().addLeaderboard(parkour.getId(), leaderboard);
 
                 Bukkit.getScheduler().scheduleSyncDelayedTask(main, () -> {
                     if (parkour.getTopHologram() != null) {
-                        Hologram header = HolographicDisplaysAPI.get(main).createHologram(
-                                parkour.getTopHologram().clone().add(0.5D, 4.5D, 0.5D));
-                        header.getLines().appendText(main.getLanguageHandler()
+                        List<String> headerLines = new ArrayList<>();
+                        headerLines.add(main.getLanguageHandler()
                                 .getMessage("Holograms.Top.Header.Line1").replaceAll("%parkour%", parkour.getName()));
-                        header.getLines().appendText(main.getLanguageHandler()
+                        headerLines.add(main.getLanguageHandler()
                                 .getMessage("Holograms.Top.Header.Line2").replaceAll("%parkour%", parkour.getName()));
+                        Hologram header = HologramUtil.create(
+                                HologramUtil.topHeaderId(id),
+                                parkour.getTopHologram().clone().add(0.5D, 4.5D, 0.5D),
+                                headerLines);
 
-                        Hologram body = HolographicDisplaysAPI.get(main).createHologram(
-                                parkour.getTopHologram().clone().add(0.5D, 3.75D, 0.5D));
-
-                        Hologram footer = HolographicDisplaysAPI.get(main).createHologram(
-                                parkour.getTopHologram().clone().add(0.5D, 1D, 0.5D));
-                        footer.getLines().appendText(main.getLanguageHandler()
-                                .getMessage("Holograms.Top.Footer.Line")
-                                .replaceAll("%time%", main.getTimerManager().millisToString(main.getLanguageHandler().getMessage("Timer.Formats.HologramUpdate"), timeLeft * 1000L)));
-
-                        if(leaderboard != null) {
+                        List<String> bodyLines = new ArrayList<>();
+                        World world = parkour.getTopHologram().getWorld();
+                        if (world == null && !Bukkit.getWorlds().isEmpty()) {
+                            world = Bukkit.getWorlds().get(0);
+                        }
+                        if (leaderboard != null && world != null) {
                             int i = 0;
                             for (LeaderboardEntry entry : leaderboard) {
-                                String line = main.getLanguageHandler()
+                                bodyLines.add(main.getLanguageHandler()
                                         .getMessage("Holograms.Top.Body.Line")
-                                        .replaceAll("%player%", main.getPlayerDataHandler().getPlayerName(body.getPosition().getWorldIfLoaded(), entry.getName()))
+                                        .replaceAll("%player%", main.getPlayerDataHandler().getPlayerName(world, entry.getName()))
                                         .replaceAll("%position%", Integer.toString(i + 1))
-                                        .replaceAll("%time%", main.getTimerManager().millisToString(main.getLanguageHandler().getMessage("Timer.Formats.ParkourTimer"), entry.getTime()));
-
-                                body.getLines().appendText(line);
+                                        .replaceAll("%time%", main.getTimerManager().millisToString(main.getLanguageHandler().getMessage("Timer.Formats.ParkourTimer"), entry.getTime())));
                                 i++;
                             }
                             for (int j = i; j < 10; j++) {
-                                body.getLines().appendText(main.getLanguageHandler()
+                                bodyLines.add(main.getLanguageHandler()
                                         .getMessage("Holograms.Top.Body.NoTime").replaceAll("%position%", Integer.toString(j + 1)));
                             }
                         } else {
                             for (int i = 0; i < 10; i++) {
-                                body.getLines().appendText(main.getLanguageHandler()
+                                bodyLines.add(main.getLanguageHandler()
                                         .getMessage("Holograms.Top.Body.NoTime").replaceAll("%position%", Integer.toString(i + 1)));
                             }
                         }
+                        Hologram body = HologramUtil.create(
+                                HologramUtil.topBodyId(id),
+                                parkour.getTopHologram().clone().add(0.5D, 3.75D, 0.5D),
+                                bodyLines);
+
+                        List<String> footerLines = new ArrayList<>();
+                        footerLines.add(main.getLanguageHandler()
+                                .getMessage("Holograms.Top.Footer.Line")
+                                .replaceAll("%time%", main.getTimerManager().millisToString(main.getLanguageHandler().getMessage("Timer.Formats.HologramUpdate"), timeLeft * 1000L)));
+                        Hologram footer = HologramUtil.create(
+                                HologramUtil.topFooterId(id),
+                                parkour.getTopHologram().clone().add(0.5D, 1D, 0.5D),
+                                footerLines);
 
                         holoHeader.put(id, header);
                         holoBody.put(id, body);
@@ -125,39 +144,47 @@ public class TopHologramManager {
     public void reloadTopHolograms() {
         if (main.isHologramsEnabled()) {
             if (timeLeft <= 0) {
+                int delay = 0;
                 for (Parkour parkour : main.getParkourHandler().getParkours().values()) {
-
-                    if(parkour.getTopHologram() != null) {
+                    final Parkour pk = parkour;
+                    if(pk.getTopHologram() != null) {
                         Bukkit.getScheduler().runTask(main, () -> {
-                            if (holoFooter.containsKey(parkour.getId())) {
-                                ((TextHologramLine) holoFooter.get(parkour.getId()).getLines().get(0))
-                                        .setText(main.getLanguageHandler().getMessage("Holograms.Top.Footer.Updating"));
+                            if (holoFooter.containsKey(pk.getId())) {
+                                HologramUtil.setLine(holoFooter.get(pk.getId()), 0,
+                                        main.getLanguageHandler().getMessage("Holograms.Top.Footer.Updating"));
                             }
                         });
                     }
 
-                    main.getDatabaseHandler().getParkourBestTimes(parkour.getId(), 10).thenAccept(leaderboard -> {
-                        main.getLeaderboardHandler().addLeaderboard(parkour.getId(), leaderboard);
+                    Bukkit.getScheduler().runTaskLater(main, () ->
+                        main.getDatabaseHandler().getParkourBestTimes(pk.getId(), 10).thenAccept(leaderboard -> {
+                            main.getLeaderboardHandler().addLeaderboard(pk.getId(), leaderboard);
 
-                        Bukkit.getScheduler().scheduleSyncDelayedTask(main, () -> {
-                            if(parkour.getTopHologram() != null) {
-                                if (holoBody.containsKey(parkour.getId()) && holoFooter.containsKey(parkour.getId())) {
-                                    Hologram body = holoBody.get(parkour.getId());
-                                    int i = 0;
-                                    for (; i < leaderboard.size(); i++) {
-                                        ((TextHologramLine) body.getLines().get(i)).setText(main.getLanguageHandler()
-                                                .getMessage("Holograms.Top.Body.Line").replaceAll("%position%", Integer.toString(i + 1))
-                                                .replaceAll("%player%", main.getPlayerDataHandler().getPlayerName(body.getPosition().getWorldIfLoaded(), leaderboard.get(i).getName()))
-                                                .replaceAll("%time%", main.getTimerManager().millisToString(main.getLanguageHandler().getMessage("Timer.Formats.ParkourTimer"), leaderboard.get(i).getTime())));
-                                    }
-                                    for (int j = i; j < 10; j++) {
-                                        ((TextHologramLine) body.getLines().get(j)).setText(main.getLanguageHandler()
-                                                .getMessage("Holograms.Top.Body.NoTime").replaceAll("%position%", Integer.toString(j + 1)));
+                            Bukkit.getScheduler().scheduleSyncDelayedTask(main, () -> {
+                                if(pk.getTopHologram() != null) {
+                                    if (holoBody.containsKey(pk.getId()) && holoFooter.containsKey(pk.getId())) {
+                                        Hologram body = holoBody.get(pk.getId());
+                                        World world = pk.getTopHologram().getWorld();
+                                        if (world == null && !Bukkit.getWorlds().isEmpty()) {
+                                            world = Bukkit.getWorlds().get(0);
+                                        }
+                                        if (world == null || body == null || leaderboard == null) return;
+                                        int i = 0;
+                                        for (; i < leaderboard.size(); i++) {
+                                            HologramUtil.setLine(body, i, main.getLanguageHandler()
+                                                    .getMessage("Holograms.Top.Body.Line").replaceAll("%position%", Integer.toString(i + 1))
+                                                    .replaceAll("%player%", main.getPlayerDataHandler().getPlayerName(world, leaderboard.get(i).getName()))
+                                                    .replaceAll("%time%", main.getTimerManager().millisToString(main.getLanguageHandler().getMessage("Timer.Formats.ParkourTimer"), leaderboard.get(i).getTime())));
+                                        }
+                                        for (int j = i; j < 10; j++) {
+                                            HologramUtil.setLine(body, j, main.getLanguageHandler()
+                                                    .getMessage("Holograms.Top.Body.NoTime").replaceAll("%position%", Integer.toString(j + 1)));
+                                        }
                                     }
                                 }
-                            }
-                        }, 20L);
-                    });
+                            }, 20L);
+                        }), delay);
+                    delay++;
                 }
 
                 restartTimeLeft();
@@ -166,8 +193,8 @@ public class TopHologramManager {
             Bukkit.getScheduler().runTask(main, () -> {
                 for (String parkour : main.getParkourHandler().getParkours().keySet()) {
                     if (holoFooter.containsKey(parkour)) {
-                        ((TextHologramLine) holoFooter.get(parkour).getLines().get(0))
-                                .setText(main.getLanguageHandler()
+                        HologramUtil.setLine(holoFooter.get(parkour), 0,
+                                main.getLanguageHandler()
                                         .getMessage("Holograms.Top.Footer.Line")
                                         .replaceAll("%time%", main.getTimerManager().millisToString(main.getLanguageHandler().getMessage("Timer.Formats.HologramUpdate"), timeLeft * 1000L)));
                     }
@@ -181,17 +208,17 @@ public class TopHologramManager {
     public void removeHologram(String id) {
         if (main.isHologramsEnabled()) {
             if (holoHeader.containsKey(id)) {
-                holoHeader.get(id).delete();
+                HologramUtil.delete(holoHeader.get(id));
                 holoHeader.remove(id);
             }
 
             if (holoBody.containsKey(id)) {
-                holoBody.get(id).delete();
+                HologramUtil.delete(holoBody.get(id));
                 holoBody.remove(id);
             }
 
             if (holoFooter.containsKey(id)) {
-                holoFooter.get(id).delete();
+                HologramUtil.delete(holoFooter.get(id));
                 holoFooter.remove(id);
             }
         }

@@ -1,6 +1,6 @@
 package me.davidml16.aparkour.data;
 
-import me.filoghost.holographicdisplays.api.hologram.Hologram;
+import eu.decentsoftware.holograms.api.holograms.Hologram;
 import org.bukkit.Location;
 
 public class Plate {
