@@ -1,5 +1,6 @@
 package me.davidml16.aparkour.handlers;
 
+import me.davidml16.aparkour.utils.AccountNames;
 import me.davidml16.aparkour.Main;
 import me.davidml16.aparkour.data.Parkour;
 import me.davidml16.aparkour.data.Reward;
@@ -72,10 +73,10 @@ public class RewardHandler {
 					if((random.nextInt(100) + 1) <= reward.getChance()) {
 						if (!reward.getPermission().equalsIgnoreCase("*")) {
 							if (main.getPlayerDataHandler().playerHasPermission(p, reward.getPermission())) {
-								main.getServer().dispatchCommand(main.getServer().getConsoleSender(), reward.getCommand().replaceAll("%player%", p.getName()));
+								main.getServer().dispatchCommand(main.getServer().getConsoleSender(), reward.getCommand().replaceAll("%player%", AccountNames.of(p)));
 							}
 						} else {
-							main.getServer().dispatchCommand(main.getServer().getConsoleSender(), reward.getCommand().replaceAll("%player%", p.getName()));
+							main.getServer().dispatchCommand(main.getServer().getConsoleSender(), reward.getCommand().replaceAll("%player%", AccountNames.of(p)));
 						}
 					}
 				}

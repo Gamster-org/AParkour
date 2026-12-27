@@ -1,5 +1,6 @@
 package me.davidml16.aparkour.database.types;
 
+import me.davidml16.aparkour.utils.AccountNames;
 import me.davidml16.aparkour.Main;
 import me.davidml16.aparkour.data.LeaderboardEntry;
 import me.davidml16.aparkour.managers.ColorManager;
@@ -130,12 +131,13 @@ public class SQLite implements Database {
     }
 
     public void updatePlayerName(Player p) {
+        String name = AccountNames.of(p);
         Bukkit.getScheduler().runTaskAsynchronously(main, () -> {
             PreparedStatement ps = null;
             try {
                 ps = connection.prepareStatement("REPLACE INTO ap_playernames (UUID,NAME) VALUES(?,?)");
                 ps.setString(1, p.getUniqueId().toString());
-                ps.setString(2, p.getName());
+                ps.setString(2, name);
                 ps.executeUpdate();
             } catch (SQLException e) {
                 e.printStackTrace();

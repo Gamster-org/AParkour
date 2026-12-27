@@ -1,5 +1,6 @@
 package me.davidml16.aparkour.database.types;
 
+import me.davidml16.aparkour.utils.AccountNames;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.pool.HikariPool;
@@ -233,6 +234,7 @@ public class MySQL implements Database {
     }
 
     public void updatePlayerName(Player p) {
+        String name = AccountNames.of(p);
         Bukkit.getScheduler().runTaskAsynchronously(main, () -> {
             PreparedStatement ps = null;
             Connection connection = null;
@@ -240,7 +242,7 @@ public class MySQL implements Database {
                 connection = hikari.getConnection();
                 ps = connection.prepareStatement("REPLACE INTO ap_playernames (UUID,NAME) VALUES(?,?)");
                 ps.setString(1, p.getUniqueId().toString());
-                ps.setString(2, p.getName());
+                ps.setString(2, name);
                 ps.executeUpdate();
             } catch (SQLException e) {
                 e.printStackTrace();
